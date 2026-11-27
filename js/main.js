@@ -1,9 +1,9 @@
 import { LEVELS } from './levels.js';
 import { buildState, legalMoves, applyMove, simulateRoute, canPlace, trayRemaining } from './engine.js';
+import { GLYPH, COLORS, cellSizeFor, drawSquares, drawPieceAt } from './draw.js';
+import { createEditor } from './editor.js';
 
-const CELL = 80;
-const GLYPH = { king: '♚', queen: '♛', rook: '♜', bishop: '♝', knight: '♞', pawn: '♟\uFE0E' };
-const COLORS = { player: '#6fb7ff', enemy: '#ff7b7b', helper: '#7bd88f' };
+let CELL = 80;
 const START_COLOR = '#1f6fd1';
 const SELECT_COLOR = '#ffd84a';
 const STEP_MS = 600;
@@ -28,6 +28,7 @@ const el = {
 
 let levelIndex = 0;
 let level = LEVELS[0];
+let testMode = null; // { onWin } while an author is test-playing their own level
 let placements = [];
 let route = [];
 let run = null;
@@ -105,10 +106,10 @@ function truncateRoute() {
   route = route.slice(0, simulate().validCount);
 }
 
-function loadLevel(index) {
+function activate(next) {
   stopRun();
-  levelIndex = index;
-  level = LEVELS[index];
+  level = next;
+  CELL = cellSizeFor(level.width, level.height);
   placements = [];
   route = [];
   undoStack = [];
@@ -120,6 +121,28 @@ function loadLevel(index) {
   setMessage('');
   renderLevelButtons();
   render();
+}
+
+function loadLevel(index) {
+  testMode = null;
+  levelIndex = index;
+  showView('game');
+  activate(LEVELS[index]);
+}
+
+function startTest(testLevel, handlers) {
+  testMode = handlers;
+  showView('game');
+  activate(testLevel);
+}
+
+function showView(name) {
+  const inGame = name === 'game';
+  document.getElementById('game-view').hidden = !inGame;
+  document.getElementById('editor-view').hidden = inGame;
+  el.levels.hidden = !!testMode;
+  document.getElementById('open-editor').hidden = !!testMode;
+  document.getElementById('back-to-editor').hidden = !testMode;
 }
 
 function renderLevelButtons() {
@@ -148,18 +171,7 @@ function center(x, y) {
 }
 
 function drawPiece(type, x, y, color, alpha = 1) {
-  const [cx, cy] = center(x, y);
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.font = `${CELL * 0.75}px serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#111';
-  ctx.strokeText(GLYPH[type], cx, cy + 4);
-  ctx.fillStyle = color;
-  ctx.fillText(GLYPH[type], cx, cy + 4);
-  ctx.restore();
+  drawPieceAt(ctx, CELL, type, x, y, color, alpha);
 }
 
 function drawRoutePath() {
@@ -219,12 +231,7 @@ function render() {
   const sim = simulate();
   const shown = run ? run.states[run.index] : buildState(level, placements);
 
-  for (let y = 0; y < level.height; y++) {
-    for (let x = 0; x < level.width; x++) {
-      ctx.fillStyle = (x + y) % 2 === 0 ? '#e8d9b5' : '#a67c52';
-      ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
-    }
-  }
+  drawSquares(ctx, level.width, level.height, CELL);
 
   if (planning) {
     route.forEach((step) => {
@@ -312,7 +319,7 @@ function render() {
     ctx.restore();
   }
 
-  el.levelName.textContent = `Level ${levelIndex + 1}: ${level.name}`;
+  el.levelName.textContent = testMode ? `Test play: ${level.name}` : `Level ${levelIndex + 1}: ${level.name}`;
   const used = run ? shown.movesUsed : sim.finalState.movesUsed;
   el.moves.textContent = `Moves: ${used}/${level.moveLimit}`;
   const piece = run ? shown.player.type : sim.finalState.player.type;
@@ -323,7 +330,7 @@ function render() {
   el.undo.disabled = running || (route.length === 0 && !run);
   el.clear.disabled = running || (route.length === 0 && !run);
   el.reset.disabled = running;
-  el.next.hidden = !(run && run.done && run.states[run.states.length - 1].status === 'won' && levelIndex < LEVELS.length - 1);
+  el.next.hidden = !(!testMode && run && run.done && run.states[run.states.length - 1].status === 'won' && levelIndex < LEVELS.length - 1);
 
   renderTray();
 }
@@ -506,7 +513,11 @@ function tryAddStep(cell) {
 
 function finishRun(thisRun) {
   const final = thisRun.states[thisRun.states.length - 1];
-  if (final.status === 'won') {
+  if (final.status === 'won' && testMode) {
+    thisRun.done = true;
+    testMode.onWin(level);
+    setMessage('You beat your level! It is now proven. Press "Back to editor".', 'win');
+  } else if (final.status === 'won') {
     thisRun.done = true;
     completed.add(levelIndex);
     saveCompleted(completed);
@@ -599,6 +610,7 @@ function pressR() {
 }
 
 window.addEventListener('keydown', (event) => {
+  if (document.getElementById('game-view').hidden) return;
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
   if (drag && drag.moved) return;
   const key = event.key.toLowerCase();
@@ -621,6 +633,23 @@ window.addEventListener('keydown', (event) => {
 });
 
 el.next.addEventListener('click', () => loadLevel(levelIndex + 1));
+
+const editor = createEditor({
+  root: document.getElementById('editor-view'),
+  onTest: (draftLevel) =>
+    startTest(draftLevel, { onWin: (beaten) => editor.markProven(beaten) }),
+  onExit: () => loadLevel(levelIndex),
+});
+
+function openEditor() {
+  stopRun();
+  testMode = null;
+  showView('editor');
+  editor.show();
+}
+
+document.getElementById('open-editor').addEventListener('click', openEditor);
+document.getElementById('back-to-editor').addEventListener('click', openEditor);
 
 const requested = Number(new URLSearchParams(location.search).get('level')) - 1;
 loadLevel(Number.isInteger(requested) && requested >= 0 && requested < LEVELS.length ? requested : 0);
