@@ -34,6 +34,7 @@ let run = null;
 let drag = null;
 let undoStack = [];
 let redoStack = [];
+let selected = null; // { from: 'tray', index } or { from: 'board', index }
 
 function snapshot() {
   return { placements: placements.map((p) => ({ ...p })), route: route.map((r) => ({ ...r })) };
@@ -50,6 +51,7 @@ function edit(change) {
 
 function undoEdit() {
   if (!undoStack.length) return;
+  selected = null;
   redoStack.push(snapshot());
   const previous = undoStack.pop();
   placements = previous.placements;
@@ -58,6 +60,7 @@ function undoEdit() {
 
 function redoEdit() {
   if (!redoStack.length) return;
+  selected = null;
   undoStack.push(snapshot());
   const next = redoStack.pop();
   placements = next.placements;
@@ -110,6 +113,7 @@ function loadLevel(index) {
   route = [];
   undoStack = [];
   redoStack = [];
+  selected = null;
   drag = null;
   canvas.width = level.width * CELL;
   canvas.height = level.height * CELL;
@@ -230,7 +234,7 @@ function render() {
     drawStartMarker();
     drawRoutePath();
 
-    if (!drag || drag.moved) {
+    if (!selected && (!drag || drag.moved)) {
       for (const move of legalMoves(sim.finalState)) {
         const [mx, my] = center(move.x, move.y);
         const deadly = applyMove(sim.finalState, move.x, move.y).state.status === 'lost';
@@ -258,7 +262,7 @@ function render() {
     if (!hiddenWhileDragging) drawPiece(helper.type, helper.x, helper.y, COLORS.helper);
   });
 
-  if (planning && (!drag || drag.moved)) {
+  if (planning && !selected && (!drag || drag.moved)) {
     for (const move of legalMoves(sim.finalState)) {
       const enemy = sim.finalState.enemies.some((p) => p.x === move.x && p.y === move.y);
       const helper = sim.finalState.helpers.some((p) => p.x === move.x && p.y === move.y);
@@ -288,6 +292,15 @@ function render() {
     });
   } else if (!(capture && progress >= 1)) {
     drawPiece(shown.player.type, shown.player.x, shown.player.y, COLORS.player);
+  }
+
+  if (planning && selected && selected.from === 'board' && placements[selected.index]) {
+    const helper = placements[selected.index];
+    ctx.save();
+    ctx.strokeStyle = COLORS.helper;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(helper.x * CELL + 3, helper.y * CELL + 3, CELL - 6, CELL - 6);
+    ctx.restore();
   }
 
   if (planning && sim.finalState.status === 'lost') {
@@ -321,12 +334,13 @@ function renderTray() {
   label.id = 'tray-label';
   label.textContent = 'Helpers:';
   el.tray.replaceChildren(label);
-  remaining.forEach((type) => {
+  remaining.forEach((type, index) => {
     const chip = document.createElement('div');
     chip.className = 'chip';
+    if (selected && selected.from === 'tray' && selected.index === index) chip.classList.add('selected');
     chip.textContent = GLYPH[type];
     chip.dataset.type = type;
-    chip.addEventListener('pointerdown', (event) => startDrag(event, { type, from: 'tray', index: -1 }));
+    chip.addEventListener('pointerdown', (event) => startDrag(event, { type, from: 'tray', index }));
     el.tray.appendChild(chip);
   });
   if (remaining.length === 0) {
@@ -384,7 +398,8 @@ window.addEventListener('pointerup', (event) => {
   const cell = cellFromEvent(event);
 
   if (!finished.moved) {
-    if (cell) tryAddStep(cell);
+    if (finished.from === 'tray') toggleSelection({ from: 'tray', index: finished.index });
+    else if (cell) handleCellClick(cell);
     render();
     return;
   }
@@ -393,6 +408,7 @@ window.addEventListener('pointerup', (event) => {
     return;
   }
 
+  selected = null;
   edit(() => {
     if (finished.from === 'tray') {
       if (cell && canPlace(level, placements, cell.x, cell.y)) {
@@ -409,6 +425,56 @@ window.addEventListener('pointerup', (event) => {
   });
   render();
 });
+
+function toggleSelection(next) {
+  const same = selected && selected.from === next.from && selected.index === next.index;
+  selected = same ? null : next;
+  if (selected) {
+    const type = selected.from === 'tray' ? trayRemaining(level, placements)[selected.index] : placements[selected.index].type;
+    setMessage(`Selected ${type}. Click an empty cell to place it, or press Esc to cancel.`);
+  } else {
+    setMessage('');
+  }
+}
+
+function placeSelected(cell) {
+  const ignore = selected.from === 'board' ? selected.index : -1;
+  if (!canPlace(level, placements, cell.x, cell.y, ignore)) {
+    setMessage("Can't place a helper there. Pick an empty cell, or press Esc to cancel.", 'lose');
+    return;
+  }
+  const choice = selected;
+  selected = null;
+  edit(() => {
+    if (choice.from === 'tray') {
+      const type = trayRemaining(level, placements)[choice.index];
+      placements.push({ type, x: cell.x, y: cell.y });
+    } else {
+      placements[choice.index] = { ...placements[choice.index], x: cell.x, y: cell.y };
+    }
+    truncateRoute();
+  });
+  setMessage('');
+}
+
+function handleCellClick(cell) {
+  stopRun();
+  if (selected) {
+    const onSelected = selected.from === 'board' && placements[selected.index] && placements[selected.index].x === cell.x && placements[selected.index].y === cell.y;
+    if (onSelected) toggleSelection(selected);
+    else placeSelected(cell);
+    return;
+  }
+  const helperIndex = placements.findIndex((p) => p.x === cell.x && p.y === cell.y);
+  if (helperIndex !== -1) {
+    const reachable = legalMoves(simulate().finalState).some((m) => m.x === cell.x && m.y === cell.y);
+    if (!reachable) {
+      toggleSelection({ from: 'board', index: helperIndex });
+      return;
+    }
+  }
+  tryAddStep(cell);
+}
 
 function tryAddStep(cell) {
   stopRun();
@@ -473,6 +539,7 @@ function finishRun(thisRun) {
 
 el.run.addEventListener('click', () => {
   stopRun();
+  selected = null;
   const sim = simulate();
   run = { states: sim.states, events: sim.events, index: 0, done: false, timer: null, capture: null };
   setMessage('Running...');
@@ -490,12 +557,14 @@ el.run.addEventListener('click', () => {
 
 el.undo.addEventListener('click', () => {
   stopRun();
+  selected = null;
   edit(() => route.pop());
   render();
 });
 
 el.clear.addEventListener('click', () => {
   stopRun();
+  selected = null;
   edit(() => {
     route = [];
   });
@@ -504,6 +573,7 @@ el.clear.addEventListener('click', () => {
 
 el.reset.addEventListener('click', () => {
   stopRun();
+  selected = null;
   edit(() => {
     placements = [];
     route = [];
@@ -513,6 +583,7 @@ el.reset.addEventListener('click', () => {
 
 // R steps back one stage at a time: stop the run, then clear the route, then reset the board.
 function pressR() {
+  selected = null;
   if (run) {
     stopRun();
   } else if (route.length) {
@@ -531,7 +602,13 @@ window.addEventListener('keydown', (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
   if (drag && drag.moved) return;
   const key = event.key.toLowerCase();
-  if (key === 'r') {
+  if (key === 'escape') {
+    if (selected) {
+      selected = null;
+      setMessage('');
+      render();
+    }
+  } else if (key === 'r') {
     pressR();
   } else if (key === 'q' || key === 'e') {
     if (run && !run.done) return;

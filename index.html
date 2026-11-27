@@ -33,6 +33,7 @@
       cursor: grab;
       touch-action: none;
     }
+    .chip.selected { background: #3a5a46; border-width: 4px; width: 52px; height: 52px; }
     .ghost {
       position: fixed; z-index: 10; pointer-events: none;
       width: 56px; height: 56px;
@@ -89,7 +90,9 @@
   <div id="message"></div>
   <div id="controls">
     <b>Controls</b>
-    <div>Drag a helper onto the board, then click cells to plan your route. Press Run to play it.</div>
+    <div>Drag a helper onto the board, or click it to select it and then click an empty cell. <kbd>Esc</kbd> cancels a selection.</div>
+    <div>A helper already on the board can also be clicked to select and move it, unless your piece can reach it (then the click plans a move).</div>
+    <div>Click cells to plan your route, then press Run to play it.</div>
     <div>Red dots and red squares mark cells where an enemy would capture you. Capturing the king always wins.</div>
     <div><kbd>R</kbd> stop the run, then press again to clear the route, then again to reset the board</div>
     <div><kbd>Q</kbd> undo your last edit &nbsp; <kbd>E</kbd> redo it (while planning)</div>
