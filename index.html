@@ -18,7 +18,24 @@
       user-select: none;
       -webkit-user-select: none;
     }
+    [hidden] { display: none !important; }
+    .view { display: flex; flex-direction: column; align-items: center; gap: 12px; }
     h1 { margin: 0; font-size: 2rem; letter-spacing: 0.2em; }
+    h2 { margin: 0; font-size: 1.3rem; letter-spacing: 0.1em; }
+    .ed-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
+    .tool { min-width: 44px; height: 44px; padding: 0 8px; font-size: 26px; line-height: 1; background: #2a2a4a; border: 2px solid #5a5a7a; }
+    .tool.eraser { font-size: 1rem; color: #f0e6d2; }
+    .tool.active { border-color: #ffd84a; background: #3a3a5a; }
+    .counter { display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: #2a2a4a; }
+    .counter-glyph { font-size: 28px; }
+    .counter-count { min-width: 2ch; text-align: center; }
+    .counter button { padding: 0 8px; }
+    #editor-view input { width: 4.5em; font: inherit; padding: 4px; background: #2a2a4a; color: #f0e6d2; border: 2px solid #f0e6d2; }
+    #ed-board { cursor: crosshair; }
+    #ed-status { min-height: 1.4em; max-width: 560px; text-align: center; }
+    #ed-status.bad { color: #ff7b7b; }
+    #ed-status.good { color: #7bd88f; }
+    #top-buttons { display: flex; gap: 8px; }
     #hud { display: flex; gap: 24px; font-size: 1.1rem; }
     canvas { background: #000; touch-action: none; cursor: pointer; }
     #tray { display: flex; gap: 8px; align-items: center; min-height: 64px; }
@@ -68,6 +85,11 @@
 </head>
 <body>
   <h1>CHUZZLE</h1>
+  <div id="game-view" class="view">
+  <div id="top-buttons">
+    <button id="open-editor">Level editor</button>
+    <button id="back-to-editor" hidden>Back to editor</button>
+  </div>
   <div id="levels"></div>
   <div id="hud">
     <span id="level-name"></span>
@@ -96,6 +118,31 @@
     <div>Red dots and red squares mark cells where an enemy would capture you. Capturing the king always wins.</div>
     <div><kbd>R</kbd> stop the run, then press again to clear the route, then again to reset the board</div>
     <div><kbd>Q</kbd> undo your last edit &nbsp; <kbd>E</kbd> redo it (while planning)</div>
+  </div>
+  </div>
+
+  <div id="editor-view" class="view" hidden>
+    <h2>Level editor</h2>
+    <div class="ed-row">
+      <label>Width <input id="ed-width" type="number" step="1"></label>
+      <label>Height <input id="ed-height" type="number" step="1"></label>
+      <label>Moves <input id="ed-moves" type="number" step="1"></label>
+    </div>
+    <div id="ed-palette"></div>
+    <canvas id="ed-board"></canvas>
+    <div id="ed-tray"></div>
+    <div id="ed-status"></div>
+    <div class="ed-row">
+      <button id="ed-test">Test play</button>
+      <button id="ed-new">New level</button>
+      <button id="ed-back">Back to game</button>
+    </div>
+    <div id="controls">
+      <b>Editor</b>
+      <div>Pick a piece, then click cells to place it. Pick the eraser to remove pieces. Your start piece and the enemy king are required, and there is only one king.</div>
+      <div>Choose how many of each helper go in the tray, and the move limit. Then Test play: you must beat your own level to prove it can be won.</div>
+      <div>Your draft is saved in this browser automatically.</div>
+    </div>
   </div>
   <script type="module" src="./js/main.js"></script>
 </body>
